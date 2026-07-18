@@ -156,4 +156,4 @@ You should now be able to answer:
 2. Why is `Role` `Copy` but `LogEntry` not?
 3. What is a `Term` *for* — what problem does the logical clock solve?
 
-**Next:** [Phase 1 — Leader Election](phase-1-election.md).
+**Next:** [Phase 1 — Leader Election](phase-1-election).

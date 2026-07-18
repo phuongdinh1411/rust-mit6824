@@ -217,4 +217,4 @@ cargo test --test replication   # 5 tests
 2. Why does `match_index` update use `.max()` instead of plain assignment?
 3. Why may a leader only commit-by-count entries from its own current term?
 
-**Next:** [Phase 3 — Safety](phase-3-safety.md).
+**Next:** [Phase 3 — Safety](phase-3-safety).

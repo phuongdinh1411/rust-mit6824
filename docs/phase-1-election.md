@@ -216,4 +216,4 @@ cargo test --test election   # 8 tests
    term?
 3. Why can tests exercise the whole election protocol with no threads?
 
-**Next:** [Phase 2 — Log Replication](phase-2-replication.md).
+**Next:** [Phase 2 — Log Replication](phase-2-replication).

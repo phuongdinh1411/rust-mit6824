@@ -127,4 +127,4 @@ cargo test --test safety   # 6 tests
    committing a current-term one the same way is fine?
 3. How do old-term entries ever get committed, then?
 
-**Next:** [Phase 4 — Persistence](phase-4-persistence.md).
+**Next:** [Phase 4 — Persistence](phase-4-persistence).

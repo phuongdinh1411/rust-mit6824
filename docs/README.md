@@ -19,14 +19,14 @@ tested** — you always have a working system.
 
 | Phase | Document | What you build |
 |-------|----------|----------------|
-| 0 | [phase-0-scaffold.md](phase-0-scaffold.md) | Project layout, core types, RPC message shapes |
-| 1 | [phase-1-election.md](phase-1-election.md) | Leader election: terms, timers, RequestVote |
-| 2 | [phase-2-replication.md](phase-2-replication.md) | Log replication, commit index, catch-up |
-| 3 | [phase-3-safety.md](phase-3-safety.md) | Election restriction + commit safety |
-| 4 | [phase-4-persistence.md](phase-4-persistence.md) | Surviving crash + restart |
-| 5 | [phase-5-runtime.md](phase-5-runtime.md) | State machine, client interaction, threaded runtime |
-| 6 | [phase-6-snapshots.md](phase-6-snapshots.md) | Log compaction / snapshots |
-| 7 | [phase-7-membership.md](phase-7-membership.md) | Cluster membership changes |
+| 0 | [phase-0-scaffold.md](phase-0-scaffold) | Project layout, core types, RPC message shapes |
+| 1 | [phase-1-election.md](phase-1-election) | Leader election: terms, timers, RequestVote |
+| 2 | [phase-2-replication.md](phase-2-replication) | Log replication, commit index, catch-up |
+| 3 | [phase-3-safety.md](phase-3-safety) | Election restriction + commit safety |
+| 4 | [phase-4-persistence.md](phase-4-persistence) | Surviving crash + restart |
+| 5 | [phase-5-runtime.md](phase-5-runtime) | State machine, client interaction, threaded runtime |
+| 6 | [phase-6-snapshots.md](phase-6-snapshots) | Log compaction / snapshots |
+| 7 | [phase-7-membership.md](phase-7-membership) | Cluster membership changes |
 
 ## Building on Raft: the services (MIT 6.5840 Labs)
 
@@ -35,8 +35,8 @@ workspace crate:
 
 | Crate | Doc | What it is |
 |-------|-----|------------|
-| `kvraft/` | [kvraft/docs/kvraft.md](../kvraft/docs/kvraft.md) | A single-group, linearizable key/value store with at-most-once client sessions (Lab 4A) |
-| `shardkv/` | [shardkv/docs/shardkv.md](../shardkv/docs/shardkv.md) | A **sharded** KV store: a shard controller + multiple groups with **live shard migration** (Lab 4B) — beginner-friendly walkthrough |
+| `kvraft/` | [kvraft/docs/kvraft.md](../kvraft/docs/kvraft) | A single-group, linearizable key/value store with at-most-once client sessions (Lab 4A) |
+| `shardkv/` | [shardkv/docs/shardkv.md](../shardkv/docs/shardkv) | A **sharded** KV store: a shard controller + multiple groups with **live shard migration** (Lab 4B) — beginner-friendly walkthrough |
 
 Run everything with `cargo test --workspace`. Each service has a runnable demo:
 `cargo run -p kvraft --example demo` and `cargo run -p shardkv --example demo`.
