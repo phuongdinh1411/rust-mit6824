@@ -1,3 +1,9 @@
+---
+title: Phase 1 — Leader Election
+parent: Raft Tutorial
+nav_order: 1
+---
+
 # Phase 1 — Leader Election
 
 **Goal:** nodes elect a single leader per term using timeouts, term numbers, and

@@ -1,3 +1,9 @@
+---
+title: Phase 2 — Log Replication
+parent: Raft Tutorial
+nav_order: 2
+---
+
 # Phase 2 — Log Replication
 
 **Goal:** the leader replicates client commands to followers, and an entry

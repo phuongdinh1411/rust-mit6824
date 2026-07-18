@@ -1,0 +1,40 @@
+# Jekyll configuration for GitHub Pages.
+# Uses the just-the-docs theme (sidebar nav + search) via remote_theme, which
+# GitHub Pages builds natively — no Actions workflow needed.
+
+title: rust-mit6824
+description: >-
+  Raft consensus, a linearizable KV store, and a sharded KV store with live
+  migration — implemented from scratch in Rust (MIT 6.5840 labs).
+remote_theme: just-the-docs/just-the-docs
+
+# just-the-docs options
+search_enabled: true
+aux_links:
+  "View on GitHub":
+    - "https://github.com/phuongdinh1411/rust-mit6824"
+aux_links_new_tab: true
+color_scheme: dark
+
+# Jekyll must not try to build the Rust source, tests, or target dir as pages.
+exclude:
+  - src/
+  - tests/
+  - target/
+  - Cargo.toml
+  - Cargo.lock
+  - kvraft/src/
+  - kvraft/tests/
+  - kvraft/examples/
+  - kvraft/Cargo.toml
+  - shardkv/src/
+  - shardkv/tests/
+  - shardkv/examples/
+  - shardkv/Cargo.toml
+  - .gitignore
+
+# Treat these doc folders as part of the site.
+include:
+  - docs
+  - kvraft/docs
+  - shardkv/docs

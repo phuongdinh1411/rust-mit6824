@@ -1,3 +1,9 @@
+---
+title: Phase 6 — Snapshots
+parent: Raft Tutorial
+nav_order: 6
+---
+
 # Phase 6 — Snapshots & Log Compaction
 
 **Goal:** stop the log from growing forever. Periodically snapshot the state

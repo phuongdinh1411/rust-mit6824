@@ -1,3 +1,9 @@
+---
+title: kvraft — Linearizable KV
+layout: default
+nav_order: 3
+---
+
 # KV-on-Raft — A Linearizable Key/Value Service
 
 **Goal:** build a fault-tolerant, linearizable key/value store on top of the

@@ -1,3 +1,9 @@
+---
+title: Phase 4 — Persistence
+parent: Raft Tutorial
+nav_order: 4
+---
+
 # Phase 4 — Persistence
 
 **Goal:** a node that crashes and restarts must not forget its promises. Three

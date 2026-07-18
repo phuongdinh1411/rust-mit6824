@@ -1,3 +1,9 @@
+---
+title: Phase 7 — Membership Changes
+parent: Raft Tutorial
+nav_order: 7
+---
+
 # Phase 7 — Cluster Membership Changes (Joint Consensus)
 
 **Goal:** add or remove servers from a *running* cluster without ever risking

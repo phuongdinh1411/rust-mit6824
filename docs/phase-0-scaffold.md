@@ -1,3 +1,9 @@
+---
+title: Phase 0 — Scaffold & Core Types
+parent: Raft Tutorial
+nav_order: 0
+---
+
 # Phase 0 — Scaffold & Core Types
 
 **Goal:** set up the project and define the vocabulary the whole system speaks:

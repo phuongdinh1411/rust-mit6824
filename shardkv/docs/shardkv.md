@@ -1,3 +1,9 @@
+---
+title: shardkv — Sharded KV
+layout: default
+nav_order: 4
+---
+
 # Sharded KV Store — A Beginner's Walkthrough
 
 This is the most advanced project in the series (MIT 6.5840 **Lab 4B**). If

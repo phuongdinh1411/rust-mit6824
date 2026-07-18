@@ -1,3 +1,9 @@
+---
+title: Phase 5 — State Machine & Runtime
+parent: Raft Tutorial
+nav_order: 5
+---
+
 # Phase 5 — State Machine, Client Interaction & the Threaded Runtime
 
 **Goal:** make it *real*. Committed entries get applied to a state machine;

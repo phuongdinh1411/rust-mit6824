@@ -1,3 +1,10 @@
+---
+title: Raft Tutorial
+layout: default
+nav_order: 2
+has_children: true
+---
+
 # Building Raft in Rust — Guided Tutorial
 
 A step-by-step, phase-by-phase implementation of the [Raft consensus

@@ -1,3 +1,9 @@
+---
+title: Phase 3 — Safety
+parent: Raft Tutorial
+nav_order: 3
+---
+
 # Phase 3 — Safety
 
 **Goal:** guarantee Raft's central promise — **a committed entry is never lost**,
