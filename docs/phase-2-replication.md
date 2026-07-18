@@ -1,0 +1,214 @@
+# Phase 2 — Log Replication
+
+**Goal:** the leader replicates client commands to followers, and an entry
+becomes *committed* once a majority store it.
+
+**Files:** `src/node.rs` (extended), `src/rpc.rs` (two reply fields added),
+`tests/replication.rs`
+
+---
+
+## 1. The mental model
+
+```
+log index:   1     2     3     4        (1-based, paper convention)
+Vec offset:  0     1     2     3        (how we store it)
+entries:    [t1]  [t1]  [t2]  [t2]
+                          ^ to send index 4: prev_log_index=3, prev_log_term=2
+```
+
+Three mechanisms do all the work: the **consistency check**, per-follower
+**nextIndex/matchIndex**, and **commit advancement**.
+
+## 2. Client entry point: `propose`
+
+```rust
+pub fn propose(&mut self, command: Vec<u8>) -> Option<LogIndex> {
+    if self.role != Role::Leader { return None; }   // client must retry elsewhere
+    self.log.push(LogEntry { term: self.current_term, command });
+    let index = self.last_log_index();
+    self.broadcast_append_entries();                 // push out immediately
+    Some(index)
+}
+```
+
+Only a leader accepts proposals. It appends locally, then replicates. Returning
+`Option` models "I'm not the leader, ask someone else" without exceptions.
+
+## 3. Mechanism 1 — the Log Matching consistency check
+
+When the leader sends entries starting at index `i`, it includes the entry
+*just before*: `prev_log_index = i-1` and its `prev_log_term`. The follower
+accepts only if its own log matches there:
+
+```rust
+let prev_ok = args.prev_log_index == 0
+    || self.term_at(args.prev_log_index) == Some(args.prev_log_term);
+```
+
+Index 0 always matches (empty prefix). This gives an **inductive guarantee**: if
+logs agree at some index, they agree on everything before it. On mismatch, the
+follower rejects and hints where to retry (`conflict_index`), and the leader
+walks `nextIndex` backward until the logs line up.
+
+### Appending with conflict resolution
+
+```rust
+let mut insert_at = args.prev_log_index;
+for entry in &args.entries {
+    insert_at += 1;
+    match self.term_at(insert_at) {
+        Some(t) if t == entry.term => { /* already have it — skip (idempotent) */ }
+        Some(_conflict) => {                 // term differs: this + rest are wrong
+            self.log.truncate((insert_at - 1) as usize);
+            self.log.push(entry.clone());
+        }
+        None => self.log.push(entry.clone()), // past our end: append
+    }
+}
+```
+
+**Critical subtlety:** we truncate *only on an actual term conflict*, never
+blindly. A delayed/duplicate AppendEntries carrying entries we already have must
+not erase good entries. The three-way `match` (matches / conflicts / beyond end)
+handles loss, reordering, and duplication correctly.
+
+> **Rust note — match guards.** `Some(t) if t == entry.term =>` combines a
+> pattern (`Some(t)`) with a boolean guard (`if ...`). Very idiomatic for
+> "this variant *and* this condition."
+
+## 4. Mechanism 2 — nextIndex / matchIndex (leader-only)
+
+Reinitialized every time we win an election:
+
+```rust
+let next = self.last_log_index() + 1;
+for &peer in &self.peers {
+    if peer != self.id {
+        self.next_index.insert(peer, next);  // optimistic: assume caught up
+        self.match_index.insert(peer, 0);    // pessimistic: known-replicated = nothing
+    }
+}
+```
+
+- **`next_index[peer]`** — the next index to *try* sending. On rejection: back
+  off. On success: advance.
+- **`match_index[peer]`** — highest index *known* replicated there. Only grows on
+  confirmed success. Drives commit decisions.
+
+Processing a reply:
+
+```rust
+if reply.success {
+    let m = reply.match_index;
+    let e = self.match_index.entry(from).or_insert(0);
+    *e = (*e).max(m);                        // .max: stale replies can't rewind
+    self.next_index.insert(from, m + 1);
+    self.maybe_advance_commit();
+} else {
+    let hint = reply.conflict_index.max(1);  // fast backup
+    self.next_index.insert(from, hint);
+    self.send_append_entries(from);          // retry immediately
+}
+```
+
+> **Why `AppendEntriesReply` carries `match_index`.** The paper's leader infers
+> matchIndex from what it sent. Under reordering/duplication that's fragile, so
+> we have the follower *report* how far it now agrees. `conflict_index` is the
+> "fast backup" optimization: instead of `nextIndex -= 1` per round trip, the
+> follower says roughly where its log ends so the leader jumps back quickly.
+> Neither field is in Figure 2, but both are standard in real implementations.
+
+> **Rust note — `HashMap::entry`.** `.entry(from).or_insert(0)` is get-or-create:
+> returns a mutable reference to the value, inserting `0` first if absent. The
+> canonical "increment a counter in a map" idiom.
+
+## 5. Mechanism 3 — commit advancement
+
+An entry commits once it's on a **majority**. Scan from the log's end down:
+
+```rust
+fn maybe_advance_commit(&mut self) {
+    for n in (self.commit_index + 1..=self.last_log_index()).rev() {
+        // SAFETY (§5.4.2): only commit-by-count an entry from OUR OWN term.
+        if self.term_at(n) != Some(self.current_term) { continue; }
+
+        let mut count = 1;                    // ourselves
+        for &peer in &self.peers {
+            if peer != self.id && *self.match_index.get(&peer).unwrap_or(&0) >= n {
+                count += 1;
+            }
+        }
+        if count >= self.majority() {
+            self.commit_index = n;
+            self.apply_committed();
+            break;                            // highest committable found
+        }
+    }
+}
+```
+
+The follower learns the commit index from `leader_commit` on the next
+AppendEntries and advances its own, clamped so it never commits past what it
+actually holds:
+
+```rust
+if args.leader_commit > self.commit_index {
+    let last_new = args.prev_log_index + args.entries.len() as u64;
+    self.commit_index = args.leader_commit.min(last_new);
+    self.apply_committed();
+}
+```
+
+`apply_committed()` currently just advances a counter — a real state machine
+arrives in Phase 5.
+
+### The current-term commit guard (preview of Phase 3)
+
+The `if self.term_at(n) != Some(self.current_term) { continue; }` line is here
+because commit logic lives here, but the *reasoning* belongs to Phase 3. It
+prevents the paper's **Figure 8** bug: committing an *old-term* entry merely
+because it sits on a majority can later be overwritten and is therefore unsafe.
+A leader may only advance commit by counting entries from its own term; older
+entries commit indirectly, carried along once a current-term entry commits.
+
+## 6. Testing with a simulated network (`tests/replication.rs`)
+
+A `Cluster` holds several nodes and *pumps* messages between them — draining each
+node's transport and delivering to the addressee until quiet:
+
+```rust
+fn pump_except(&mut self, partitioned: &[u64]) {
+    loop {
+        // gather all in-flight (from, to, msg), skipping partitioned nodes
+        // deliver each; repeat until nothing is in flight
+    }
+}
+```
+
+Dropping messages to a node models a **network partition**. The key test:
+
+1. Elect leader 0.
+2. Partition node 2 away; propose two commands.
+3. `{0,1}` is still a majority → both commit *without* node 2.
+4. Heal the partition, tick a heartbeat → leader probes node 2, sees the gap,
+   backs off `nextIndex`, back-fills both entries. Node 2 converges.
+
+This exercises the whole rejection → backoff → catch-up path.
+
+## Verify
+
+```sh
+cargo test --test replication   # 5 tests
+```
+
+---
+
+## Checkpoint
+
+1. Why do we truncate the follower's log only on a *term conflict*, never
+   unconditionally?
+2. Why does `match_index` update use `.max()` instead of plain assignment?
+3. Why may a leader only commit-by-count entries from its own current term?
+
+**Next:** [Phase 3 — Safety](phase-3-safety.md).
