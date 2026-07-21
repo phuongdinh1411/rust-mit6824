@@ -12,6 +12,12 @@ the RequestVote RPC.
 **Files:** `src/transport.rs`, `src/node.rs`, `src/memory_transport.rs`,
 `tests/election.rs`
 
+> **Runnable code for this phase:** [`phases/phase-1-election/`](https://github.com/phuongdinh1411/rust-mit6824/tree/main/phases/phase-1-election).
+> This is a self-contained crate holding *only* what exists at the end of Phase 1
+> — build and test it with `cargo test -p phase-1-election`. Its lib is named
+> `raft_phase1`, so its tests write `use raft_phase1::…`. (Paths like
+> `src/node.rs` below are relative to that crate.)
+
 ---
 
 ## 1. The architecture (read this first)
@@ -238,31 +244,106 @@ how a test pulls it out. There is no real network anywhere.
 > used this way constantly in Rust. (Tests are single-threaded here, so the
 > mutex never actually contends — it's the cheapest way to satisfy `&self`.)
 
-A test then reads like a story. Note the node and its transport share one
-`Arc<MemoryTransport>`, so after `step(...)` the test drains the *same* outbox
-the node just wrote to:
+### A complete, compiling test file
+
+Here is the top of `tests/election.rs` — **all** the imports plus the one helper
+every test uses. Copy this verbatim into `tests/election.rs` and it compiles;
+the loose snippets elsewhere in this doc are excerpts *from* this file, so if you
+ever hit `cannot find type Message in this scope`, it's a missing `use` line
+here:
 
 ```rust
-let transport = Arc::new(MemoryTransport::new());
-let peers = vec![0, 1, 2];
-let mut node = RaftNode::new(0, peers, transport.clone());
+use std::sync::Arc;
 
-node.step(Event::ElectionTimeout);           // -> candidate, term 1, self-vote
+use raft_phase1::memory_transport::MemoryTransport;
+use raft_phase1::node::RaftNode;
+use raft_phase1::rpc::{AppendEntriesArgs, RequestVoteArgs, RequestVoteReply};
+use raft_phase1::transport::{Event, Message};
+use raft_phase1::Role;
 
-let sent = transport.drain();                 // read the outbox
-assert_eq!(sent.len(), 2);                    // RequestVote to peers 1 and 2
-
-node.step(Event::Message {                    // one peer grants
-    from: 1,
-    msg: Message::RequestVoteReply(RequestVoteReply { term: 1, vote_granted: true }),
-});
-assert_eq!(node.role(), Role::Leader);        // 2 of 3 = majority
+/// Build a node in a cluster of `n` nodes (ids 0..n), returning the node and a
+/// handle to its transport so we can inspect the messages it sent.
+fn make_node(id: u64, n: u64) -> (RaftNode, Arc<MemoryTransport>) {
+    let transport = Arc::new(MemoryTransport::new());
+    let peers: Vec<u64> = (0..n).collect();
+    let node = RaftNode::new(id, peers, transport.clone());
+    (node, transport)
+}
 ```
 
-The 8 tests cover: starting as follower, timing out → candidate, winning on
-majority, *not* winning without one, one-vote-per-term, stepping down on a
-higher term, a candidate yielding to a current leader, and the single-node
-instant-win edge case.
+Everything Raft-related is re-exported from the crate root or a submodule —
+`Message` and `Event` live in `raft_phase1::transport`, the RPC arg/reply structs
+in `raft_phase1::rpc`, and `Role` at the crate root (`raft_phase1::Role`). The
+node and the test
+share one `Arc<MemoryTransport>`, so after `step(...)` the test drains the *same*
+outbox the node just wrote to.
+
+Now two representative tests (add them below the helper). First, timing out into
+a candidate:
+
+```rust
+#[test]
+fn election_timeout_makes_candidate_and_requests_votes() {
+    let (mut node, transport) = make_node(0, 3);
+
+    node.step(Event::ElectionTimeout);
+
+    assert_eq!(node.role(), Role::Candidate);
+    assert_eq!(node.current_term(), 1);
+
+    // Sent RequestVote to the other two peers (1 and 2), not to itself.
+    let sent = transport.drain();
+    assert_eq!(sent.len(), 2, "should request votes from both peers");
+    for (to, msg) in &sent {
+        assert!(*to == 1 || *to == 2);
+        match msg {
+            Message::RequestVote(args) => {
+                assert_eq!(args.term, 1);
+                assert_eq!(args.candidate_id, 0);
+            }
+            other => panic!("expected RequestVote, got {other:?}"),
+        }
+    }
+}
+```
+
+Second, winning on a majority and then heartbeating:
+
+```rust
+#[test]
+fn wins_election_on_majority_and_sends_heartbeats() {
+    let (mut node, transport) = make_node(0, 3);
+
+    node.step(Event::ElectionTimeout); // -> candidate, term 1, self-vote (1 of 2 needed)
+    let _ = transport.drain();          // discard the vote requests
+
+    // One peer grants -> 2 of 3 = majority -> leader.
+    node.step(Event::Message {
+        from: 1,
+        msg: Message::RequestVoteReply(RequestVoteReply { term: 1, vote_granted: true }),
+    });
+    assert_eq!(node.role(), Role::Leader);
+
+    // On becoming leader it broadcasts heartbeats (empty AppendEntries).
+    let sent = transport.drain();
+    assert_eq!(sent.len(), 2);
+    for (_to, msg) in &sent {
+        match msg {
+            Message::AppendEntries(args) => {
+                assert_eq!(args.term, 1);
+                assert!(args.entries.is_empty(), "heartbeat has no entries");
+            }
+            other => panic!("expected AppendEntries heartbeat, got {other:?}"),
+        }
+    }
+}
+```
+
+The full file has **8** tests: the two above plus starting as follower, *not*
+winning without a majority, one-vote-per-term, stepping down on a higher term, a
+candidate yielding to a current leader, and the single-node instant-win edge
+case. Read the rest in `tests/election.rs` — they all follow this same
+construct-a-node / `step` / `drain`-and-assert shape.
 
 ## 5. What we deliberately skipped
 

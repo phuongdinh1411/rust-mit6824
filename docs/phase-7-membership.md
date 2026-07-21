@@ -12,6 +12,11 @@ two leaders in the same term.
 **Files:** `src/types.rs` (`Command`, `ClusterConfig`), `src/node.rs`
 (config-aware quorum, `change_membership`), `tests/membership.rs`
 
+> **Runnable code for this phase:** [`phases/phase-7-membership/`](https://github.com/phuongdinh1411/rust-mit6824/tree/main/phases/phase-7-membership)
+> — build/test with `cargo test -p phase-7-membership`. Its lib is
+> `raft_phase7`, so tests write `use raft_phase7::…`. This is the
+> fully-integrated version — identical in behavior to the top-level `raft` crate.
+
 ---
 
 ## 1. Why you can't just swap the member list
@@ -113,17 +118,77 @@ they track membership the moment the entry lands.
 
 ## 6. Tests (`tests/membership.rs`)
 
-- **`adding_a_node_transitions_through_joint_then_final_config`** — add node 3
-  to `{0,1,2}`; observe the config go `simple → joint (old=Some) → simple
-  (old=None)`, and the newcomer catch up on prior data.
-- **`new_node_participates_in_replication_after_join`** — a write after the join
-  reaches all four nodes.
-- **`joint_quorum_requires_both_majorities`** — the safety heart: shrinking to
-  `{0}`, the joint entry must **not** commit on node 0's vote alone (it's a
-  majority of new `{0}` but not of old `{0,1,2}`); it commits only once 1 and 2
-  ack. This test would pass even with buggy single-majority logic *unless* the
-  two-majority rule is enforced — it pins the rule down.
-- **`joint_config_membership_is_the_union`** — `members()` = old ∪ new.
+The harness extends the earlier `Cluster` so membership can *grow*: it
+constructs `total` nodes but starts only `initial` of them in the config, and
+`elect`/`settle` take the set of voters explicitly (since who counts as a voter
+changes mid-test). The imports and constructor:
+
+```rust
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use raft_phase7::memory_transport::MemoryTransport;
+use raft_phase7::node::RaftNode;
+use raft_phase7::rpc::RequestVoteReply;
+use raft_phase7::state_machine::KvStore;
+use raft_phase7::transport::{Event, Message};
+
+struct Cluster {
+    nodes: Vec<RaftNode>,
+    transports: Vec<Arc<MemoryTransport>>,
+}
+
+impl Cluster {
+    /// Build `total` nodes; all start with the `initial` config and adopt the
+    /// joint/new config later when they receive the config log entry.
+    fn new(initial: u64, total: u64) -> Self {
+        let init_peers: Vec<u64> = (0..initial).collect();
+        let mut nodes = Vec::new();
+        let mut transports = Vec::new();
+        for id in 0..total {
+            let t = Arc::new(MemoryTransport::new());
+            let node = RaftNode::new(id, init_peers.clone(), t.clone())
+                .with_state_machine(Box::new(KvStore::new()));
+            nodes.push(node);
+            transports.push(t);
+        }
+        Cluster { nodes, transports }
+    }
+
+    // pump()/pump_except() as before; elect(id, voters) and settle(leader) take
+    // the voter set explicitly because membership changes mid-test.
+}
+```
+
+The headline test drives a node addition through joint consensus and asserts the
+config transitions `simple → joint → simple`:
+
+```rust
+#[test]
+fn adding_a_node_transitions_through_joint_then_final_config() {
+    let mut c = Cluster::new(3, 4);        // 4 nodes exist; {0,1,2} start active
+    c.elect(0, &[1, 2]);
+
+    c.nodes[0].propose(b"SET k v".to_vec());
+    c.settle(0);
+
+    c.nodes[0].change_membership(vec![0, 1, 2, 3]);   // add node 3
+    // Immediately after appending, the leader is in the JOINT config:
+    assert_eq!(c.nodes[0].config().old, Some(vec![0, 1, 2]));
+    assert_eq!(c.nodes[0].config().new, vec![0, 1, 2, 3]);
+
+    c.settle(0);   // committing the joint config auto-appends+commits C_new
+    assert_eq!(c.nodes[0].config().old, None, "left joint consensus");
+    assert_eq!(c.nodes[3].query(b"GET k"), b"v".to_vec(), "newcomer caught up");
+}
+```
+
+The other three: **`new_node_participates_in_replication_after_join`** (a write
+after the join reaches all four nodes); **`joint_quorum_requires_both_majorities`**
+(the safety heart — shrinking to `{0}`, the joint entry must *not* commit on node
+0's vote alone, only once 1 and 2 ack; this pins the two-majority rule down); and
+**`joint_config_membership_is_the_union`** (`members()` = old ∪ new — this is why
+`HashSet` is imported). Read all four in `tests/membership.rs`.
 
 ## 7. Honest limitations (good next exercises)
 

@@ -13,6 +13,10 @@ running a live cluster.
 **Files:** `src/state_machine.rs`, `src/runtime.rs`, `src/node.rs` (apply +
 accessors), `tests/cluster.rs`
 
+> **Runnable code for this phase:** [`phases/phase-5-runtime/`](https://github.com/phuongdinh1411/rust-mit6824/tree/main/phases/phase-5-runtime)
+> — build/test with `cargo test -p phase-5-runtime` (threaded; ~1s). Its lib is
+> `raft_phase5`, so tests write `use raft_phase5::…`.
+
 > **A note on `pump()`.** Earlier phases drove the cluster with a manual
 > `pump()` loop (the `Cluster` harness in `tests/replication.rs`). Phase 5 does
 > **not** delete it — `pump()` is a *test-only* driver and the earlier tests
@@ -155,15 +159,90 @@ we're not the leader, `None` comes back immediately.
 
 ## 4. The payoff test (`tests/cluster.rs`)
 
-These spin up *actual threads*. A leader emerges on its own; proposals replicate
-on their own. Tests poll with a timeout (`wait_for_leader`) because timing is
-nondeterministic.
+These spin up *actual threads*: no manual `pump()`. A leader emerges on its own;
+proposals replicate on their own. Because timing is nondeterministic, tests
+**poll with a timeout** rather than asserting instantaneously. Here's the
+complete top of `tests/cluster.rs` — the imports and the two helpers every test
+uses:
 
-The standout is **`cluster_survives_leader_failure`**, which nearly tripped us
-up and taught the lesson live:
+```rust
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use raft_phase5::runtime::{ChannelNetwork, RaftServer};
+use raft_phase5::state_machine::KvStore;
+use raft_phase5::storage::MemoryStorage;
+
+/// Spin up an `n`-node cluster with fresh in-memory storage + KV state machines.
+fn start_cluster(n: u64) -> Vec<RaftServer> {
+    let net = ChannelNetwork::new();
+    let peers: Vec<u64> = (0..n).collect();
+    (0..n)
+        .map(|id| {
+            RaftServer::start(
+                id,
+                peers.clone(),
+                net.clone(),
+                Arc::new(MemoryStorage::new()),
+                Box::new(KvStore::new()),
+                Duration::from_millis(150), // election timeout base
+                Duration::from_millis(40),  // heartbeat interval
+            )
+        })
+        .collect()
+}
+
+/// Poll until exactly one server reports itself leader, or panic after
+/// `timeout`. Returns the leader's index.
+fn wait_for_leader(cluster: &[RaftServer], timeout: Duration) -> usize {
+    let deadline = Instant::now() + timeout;
+    loop {
+        let leaders: Vec<usize> = cluster
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.is_leader())
+            .map(|(i, _)| i)
+            .collect();
+        if leaders.len() == 1 {
+            return leaders[0];
+        }
+        if Instant::now() >= deadline {
+            panic!("no unique leader after {timeout:?} (leaders: {leaders:?})");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn shutdown(cluster: Vec<RaftServer>) {
+    for s in cluster { s.shutdown(); }
+}
+```
+
+A representative test — the client API end to end. `propose_and_wait` blocks
+until the command is applied and returns the state machine's result:
+
+```rust
+#[test]
+fn leader_applies_a_command_and_returns_result() {
+    let cluster = start_cluster(3);
+    let leader = wait_for_leader(&cluster, Duration::from_secs(3));
+
+    // SET returns the OLD value ("" the first time).
+    let old = cluster[leader].propose_and_wait(b"SET color blue".to_vec());
+    assert_eq!(old, Some(Vec::new()));
+
+    let prev = cluster[leader].propose_and_wait(b"SET color green".to_vec());
+    assert_eq!(prev, Some(b"blue".to_vec()));
+
+    shutdown(cluster);
+}
+```
+
+The standout is **`cluster_survives_leader_failure`**, which taught the safety
+rule live:
 
 1. Elect a leader, commit `SET a 1`.
-2. Kill the leader.
+2. Kill the leader (`RaftServer::stop`).
 3. Survivors elect a new leader.
 4. **Read `a` on the new leader → empty!** Even though `a=1` was committed.
 
@@ -175,7 +254,7 @@ hasn't applied it yet.
    along** (Log Matching Property). Now both are applied, and `GET a` → `1`.
 
 Seeing the safety rule *force* this ordering in a running cluster is worth more
-than any amount of prose.
+than any amount of prose. Read all five tests in `tests/cluster.rs`.
 
 ## Verify
 

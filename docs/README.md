@@ -44,6 +44,28 @@ snippets match `src/` verbatim. If you jump straight to a late phase, read its
 "what changes this phase" framing to see what it assumes from earlier. When you
 want the whole integrated picture, open the named symbol in `src/`.
 
+### Runnable code for each phase
+
+You don't have to reconstruct the intermediate versions yourself — each phase
+also ships as a **self-contained, runnable crate** under `phases/`, holding
+*only* the code that exists at the end of that phase:
+
+```sh
+cargo test -p phase-1-election      # 8 tests
+cargo test -p phase-2-replication   # 5
+cargo test -p phase-3-safety        # 6
+cargo test -p phase-4-persistence   # 3
+cargo test -p phase-5-runtime       # 5 (threaded)
+cargo test -p phase-6-snapshots     # 3
+cargo test -p phase-7-membership    # 4  (== the final src/)
+```
+
+Each phase crate's library is named `raft_phaseN`, so its tests and the doc
+snippets for that phase read `use raft_phaseN::…`. The top-level `raft` crate
+(`src/`) remains the fully-integrated reference that `kvraft`/`shardkv` build on;
+`phases/phase-7-membership` is a copy of it. `cargo test --workspace` runs
+everything at once.
+
 | Phase | Document | What you build |
 |-------|----------|----------------|
 | 0 | [phase-0-scaffold.md](phase-0-scaffold) | Project layout, core types, RPC message shapes |

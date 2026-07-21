@@ -1,0 +1,14 @@
+# Phase 4 — Persistence (crash + restart). Self-contained, runnable snapshot of
+# the tutorial at the end of Phase 4 (see docs/phase-4-persistence.md).
+[package]
+name = "phase-4-persistence"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "raft_phase4"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.150"

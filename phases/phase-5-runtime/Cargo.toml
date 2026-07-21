@@ -1,0 +1,14 @@
+# Phase 5 — State machine, client interaction & the threaded runtime.
+# Self-contained, runnable snapshot at the end of Phase 5 (see docs/phase-5-runtime.md).
+[package]
+name = "phase-5-runtime"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "raft_phase5"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.150"

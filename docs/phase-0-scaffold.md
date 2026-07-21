@@ -151,8 +151,12 @@ pub use types::{LogEntry, LogIndex, NodeId, Role, Term};
 cargo test
 ```
 
-A single smoke test confirms the types compose and the crate builds. Real tests
-arrive in Phase 1.
+Phase 0 has no dedicated test file — there's nothing behavioral to test yet,
+only type definitions. What `cargo test` confirms here is that the crate
+**compiles**: the types compose, the modules wire together, and the `pub use`
+re-exports resolve. (If you added a trivial `#[test]` like
+`assert_eq!(Role::Follower, Role::Follower)` it would pass, but it isn't needed.)
+Real behavioral tests start in Phase 1 with `tests/election.rs`.
 
 ---
 

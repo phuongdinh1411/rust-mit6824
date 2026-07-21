@@ -1,0 +1,13 @@
+# Phase 2 — Log replication. Self-contained, runnable snapshot of the tutorial
+# at the end of Phase 2 (see docs/phase-2-replication.md).
+#
+# Distinct lib name `raft_phase2` avoids an output-filename collision with the
+# top-level `raft` crate. No dependencies yet — persistence/serde is Phase 4.
+[package]
+name = "phase-2-replication"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "raft_phase2"
+path = "src/lib.rs"

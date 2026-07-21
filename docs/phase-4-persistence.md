@@ -12,6 +12,10 @@ fields survive; everything else is safely rebuilt.
 **Files:** `src/storage.rs`, `src/node.rs` (persist calls + restore
 constructor), `src/types.rs` (serde derive), `tests/persistence.rs`
 
+> **Runnable code for this phase:** [`phases/phase-4-persistence/`](https://github.com/phuongdinh1411/rust-mit6824/tree/main/phases/phase-4-persistence)
+> — build/test with `cargo test -p phase-4-persistence`. Its lib is
+> `raft_phase4`, so tests write `use raft_phase4::…`.
+
 ---
 
 ## 1. What must survive, and why
@@ -142,14 +146,64 @@ written down. (We skip the disk write on pure heartbeats — no log change.)
 
 ## 4. Tests (`tests/persistence.rs`)
 
-- **`term_and_vote_survive_restart`** — grant a vote in term 5, drop the node,
-  rebuild from the same storage, prove (a) term is 5, (b) role reset to
-  Follower, (c) a *different* candidate asking in term 5 is **denied** — the
-  vote was remembered.
-- **`log_survives_restart`** — single-node cluster commits two entries, restart,
-  log is intact, `commit_index` reset to 0 (volatile).
-- **`file_storage_round_trips`** — write real JSON to a temp file, read it back
-  with a fresh handle, assert equality.
+The trick for testing persistence without real crashes: **drop the node and
+build a new one from the same `Storage` handle** — that *is* a restart. Here's
+the complete top of `tests/persistence.rs`:
+
+```rust
+use std::sync::Arc;
+
+use raft_phase4::memory_transport::MemoryTransport;
+use raft_phase4::node::RaftNode;
+use raft_phase4::rpc::RequestVoteArgs;
+use raft_phase4::storage::{FileStorage, MemoryStorage, PersistentState, Storage};
+use raft_phase4::transport::{Event, Message};
+use raft_phase4::{LogEntry, Role};
+
+fn peers(n: u64) -> Vec<u64> {
+    (0..n).collect()
+}
+```
+
+The key test — a vote survives a restart. Note the **inner scope `{ ... }`**:
+letting `node` drop at the end of the block is how we simulate the crash, after
+which we rebuild from the *same* `storage`:
+
+```rust
+#[test]
+fn term_and_vote_survive_restart() {
+    let storage = Arc::new(MemoryStorage::new());
+    let transport = Arc::new(MemoryTransport::new());
+
+    {
+        // Node grants a vote to candidate 1 in term 5, then "crashes" (drops).
+        let mut node =
+            RaftNode::with_storage(0, peers(3), transport.clone(), storage.clone());
+        node.step(Event::Message {
+            from: 1,
+            msg: Message::RequestVote(RequestVoteArgs {
+                term: 5, candidate_id: 1, last_log_index: 0, last_log_term: 0,
+            }),
+        });
+        assert_eq!(node.current_term(), 5);
+    } // <- node dropped here = crash
+
+    // Restart: brand-new node, SAME storage handle.
+    let recovered =
+        RaftNode::with_storage(0, peers(3), transport.clone(), storage.clone());
+    assert_eq!(recovered.current_term(), 5, "term survived");
+    assert_eq!(recovered.role(), Role::Follower, "role reset (volatile)");
+    // (The full test also asserts a *different* candidate is denied in term 5,
+    //  proving voted_for was remembered.)
+}
+```
+
+The other two tests: **`log_survives_restart`** (a single-node cluster commits
+two entries, restart, log intact, `commit_index` reset to 0) and
+**`file_storage_round_trips`** (write real JSON to a temp file via `FileStorage`,
+read it back with a fresh handle, assert equality — this is why `FileStorage`
+and `PersistentState` are imported above). Read all three in
+`tests/persistence.rs`.
 
 ## Verify
 

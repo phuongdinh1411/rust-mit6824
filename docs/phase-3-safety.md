@@ -11,6 +11,10 @@ no matter which node becomes leader next.
 
 **Files:** `src/node.rs` (the `up_to_date` stub becomes real), `tests/safety.rs`
 
+> **Runnable code for this phase:** [`phases/phase-3-safety/`](https://github.com/phuongdinh1411/rust-mit6824/tree/main/phases/phase-3-safety)
+> — build/test with `cargo test -p phase-3-safety`. Its lib is `raft_phase3`, so
+> tests write `use raft_phase3::…`.
+
 ---
 
 ## 1. The threat
@@ -94,8 +98,70 @@ guard forbids it.
 
 ## 4. Tests (`tests/safety.rs`)
 
-We seed nodes with divergent logs (via a `seed_for_test` helper) and check the
-vote decision:
+We seed nodes with divergent logs and check the vote decision. Here's the
+complete top of `tests/safety.rs` — imports and the three helpers the tests
+share:
+
+```rust
+use std::sync::Arc;
+
+use raft_phase3::memory_transport::MemoryTransport;
+use raft_phase3::node::RaftNode;
+use raft_phase3::rpc::RequestVoteArgs;
+use raft_phase3::transport::{Event, Message};
+use raft_phase3::{LogEntry, Term};
+
+/// A log entry with the given term and an empty command payload. In Phase 3 the
+/// command is plain bytes (the `Command` enum arrives in Phase 7).
+fn entry(term: Term) -> LogEntry {
+    LogEntry { term, command: vec![] }
+}
+
+/// Build a node with a preloaded log/term, return it plus its transport.
+/// `seed_for_test` is a #[doc(hidden)] helper on RaftNode (see note below).
+fn seeded(id: u64, n: u64, term: Term, log: Vec<LogEntry>) -> (RaftNode, Arc<MemoryTransport>) {
+    let t = Arc::new(MemoryTransport::new());
+    let peers: Vec<u64> = (0..n).collect();
+    let mut node = RaftNode::new(id, peers, t.clone());
+    node.seed_for_test(term, log);
+    (node, t)
+}
+
+/// Send one RequestVote and return whether the node granted it.
+fn granted(t: &MemoryTransport) -> bool {
+    let sent = t.drain();
+    assert_eq!(sent.len(), 1, "expected exactly one reply");
+    match &sent[0].1 {
+        Message::RequestVoteReply(r) => r.vote_granted,
+        other => panic!("expected RequestVoteReply, got {other:?}"),
+    }
+}
+```
+
+Note `entry()` builds `command: vec![]` — in Phase 3 the log payload is just
+opaque bytes. (Phase 7 wraps it in a `Command` enum to also carry config
+changes.) Each test seeds a voter, feeds one `RequestVote`, and checks
+`granted()`:
+
+```rust
+#[test]
+fn grants_vote_to_candidate_with_longer_log_same_term() {
+    // Voter has [t1]; candidate claims [t1, t1] (longer, same last term) -> grant.
+    let (mut voter, t) = seeded(0, 3, 1, vec![entry(1)]);
+    voter.step(Event::Message {
+        from: 1,
+        msg: Message::RequestVote(RequestVoteArgs {
+            term: 1,
+            candidate_id: 1,
+            last_log_index: 2,   // longer than our 1
+            last_log_term: 1,    // same last term
+        }),
+    });
+    assert!(granted(&t));
+}
+```
+
+The five cases (all following this shape):
 
 | Voter's log (last term, len) | Candidate claims (last term, last idx) | Granted? |
 |------------------------------|----------------------------------------|----------|
@@ -108,7 +174,7 @@ vote decision:
 The capstone test `stale_candidate_cannot_win_against_up_to_date_majority`: two
 voters holding `[t1, t2]` both **deny** a candidate holding only `[t1]`, so it
 can never assemble a majority. Without Rule 1, they'd grant, and the stale node
-could win and destroy the `t2` entry.
+could win and destroy the `t2` entry. Read all six in `tests/safety.rs`.
 
 > **Rust note — `#[doc(hidden)]`.** `seed_for_test` is `pub` (integration tests
 > live outside the crate and can only touch public API) but marked

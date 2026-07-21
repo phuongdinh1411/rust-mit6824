@@ -12,6 +12,10 @@ becomes *committed* once a majority store it.
 **Files:** `src/node.rs` (extended), `src/rpc.rs` (two reply fields added),
 `tests/replication.rs`
 
+> **Runnable code for this phase:** [`phases/phase-2-replication/`](https://github.com/phuongdinh1411/rust-mit6824/tree/main/phases/phase-2-replication)
+> — build/test with `cargo test -p phase-2-replication`. Its lib is
+> `raft_phase2`, so tests write `use raft_phase2::…`.
+
 ---
 
 ## 1. The mental model
@@ -195,40 +199,113 @@ entries commit indirectly, carried along once a current-term entry commits.
 
 ## 6. Testing with a simulated network (`tests/replication.rs`)
 
-A `Cluster` test harness holds several nodes and their `MemoryTransport`s, and
-*pumps* messages between them — draining each node's outbox and delivering to the
-addressee until the network goes quiet. **This lives in the test file, not in
-`src/`** — it's the manual stand-in for a real network that Phase 5's threaded
-runtime eventually replaces. Here it is in full:
+Single-node stepping isn't enough anymore — replication is about several nodes
+exchanging messages. So the test file builds a small `Cluster` harness that holds
+the nodes and their `MemoryTransport`s and *pumps* messages between them:
+drain every node's outbox, deliver each message to its addressee (which may
+produce more messages), and repeat until the network goes quiet. **This harness
+lives in the test file, not in `src/`** — it's the manual stand-in for a real
+network that Phase 5's threaded runtime eventually replaces.
+
+Here is the complete top of `tests/replication.rs` — imports and the whole
+harness. Paste it in and it compiles:
 
 ```rust
-fn pump_except(&mut self, partitioned: &[u64]) {
-    loop {
-        // 1. Gather everything currently in flight, dropping partitioned nodes.
-        let mut in_flight: Vec<(u64, u64, Message)> = Vec::new();
-        for (from, t) in self.transports.iter().enumerate() {
-            for (to, msg) in t.drain() {
-                let from = from as u64;
-                if partitioned.contains(&from) || partitioned.contains(&to) {
-                    continue;                       // dropped: models a partition
+use std::sync::Arc;
+
+use raft_phase2::memory_transport::MemoryTransport;
+use raft_phase2::node::RaftNode;
+use raft_phase2::rpc::RequestVoteReply;
+use raft_phase2::transport::{Event, Message};
+use raft_phase2::Role;
+
+struct Cluster {
+    nodes: Vec<RaftNode>,
+    transports: Vec<Arc<MemoryTransport>>,
+}
+
+impl Cluster {
+    fn new(n: u64) -> Self {
+        let peers: Vec<u64> = (0..n).collect();
+        let mut nodes = Vec::new();
+        let mut transports = Vec::new();
+        for id in 0..n {
+            let t = Arc::new(MemoryTransport::new());
+            nodes.push(RaftNode::new(id, peers.clone(), t.clone()));
+            transports.push(t);
+        }
+        Cluster { nodes, transports }
+    }
+
+    /// Deliver every queued message, dropping anything to/from a partitioned
+    /// node. Repeat until quiet. Dropping models a network partition.
+    fn pump_except(&mut self, partitioned: &[u64]) {
+        loop {
+            let mut in_flight: Vec<(u64, u64, Message)> = Vec::new();
+            for (from, t) in self.transports.iter().enumerate() {
+                for (to, msg) in t.drain() {
+                    let from = from as u64;
+                    if partitioned.contains(&from) || partitioned.contains(&to) {
+                        continue;
+                    }
+                    in_flight.push((from, to, msg));
                 }
-                in_flight.push((from, to, msg));
+            }
+            if in_flight.is_empty() { return; }
+            for (from, to, msg) in in_flight {
+                self.nodes[to as usize].step(Event::Message { from, msg });
             }
         }
-        // 2. Quiet? Done.
-        if in_flight.is_empty() { return; }
-        // 3. Deliver each as an Event::Message, which may produce more messages.
-        for (from, to, msg) in in_flight {
-            self.nodes[to as usize].step(Event::Message { from, msg });
+    }
+
+    /// Deliver everything (no partition) until quiet — a perfect network.
+    fn pump(&mut self) { self.pump_except(&[]); }
+
+    /// Force `id` to win an election unopposed: time it out, then feed it
+    /// granted votes from a majority. Assumes an otherwise-quiet cluster.
+    fn elect(&mut self, id: u64) {
+        self.nodes[id as usize].step(Event::ElectionTimeout);
+        self.transports[id as usize].drain(); // drop the vote requests
+        let n = self.nodes.len() as u64;
+        let term = self.nodes[id as usize].current_term();
+        for voter in 0..n {
+            if voter != id {
+                self.nodes[id as usize].step(Event::Message {
+                    from: voter,
+                    msg: Message::RequestVoteReply(RequestVoteReply { term, vote_granted: true }),
+                });
+            }
         }
+        self.pump(); // deliver the new leader's first heartbeats
     }
 }
 ```
 
-Dropping messages to a node models a **network partition**. The key test:
+A representative test — one command replicates to every follower:
+
+```rust
+#[test]
+fn leader_replicates_a_command_to_followers() {
+    let mut c = Cluster::new(3);
+    c.elect(0);
+    assert_eq!(c.nodes[0].role(), Role::Leader);
+
+    let idx = c.nodes[0].propose(b"set x = 1".to_vec());
+    assert_eq!(idx, Some(1), "first entry lands at log index 1");
+
+    c.pump(); // let replication + acks settle
+
+    for node in &c.nodes {
+        assert_eq!(node.log_len(), 1);
+        assert_eq!(node.term_at(1), Some(1));
+    }
+}
+```
+
+The capstone test uses `pump_except` to model a **partition**:
 
 1. Elect leader 0.
-2. Partition node 2 away; propose two commands.
+2. Partition node 2 away (`pump_except(&[2])`); propose two commands.
 3. `{0,1}` is still a majority → both commit *without* node 2.
 4. Heal the partition, tick a heartbeat → leader probes node 2, sees the gap,
    backs off `nextIndex`, back-fills both entries. Node 2 converges.

@@ -9,6 +9,8 @@ serde_json = "1.0.150"
 
 # This manifest is both the `raft` package AND the workspace root. The KV
 # service (kvraft) and the sharded KV service (shardkv) are member crates that
-# depend on `raft` as a library.
+# depend on `raft` as a library. The `phases/*` crates are self-contained,
+# runnable snapshots of the tutorial — the code as it exists at the end of each
+# phase (see docs/). Each builds and tests independently.
 [workspace]
-members = ["kvraft", "shardkv"]
+members = ["kvraft", "shardkv", "phases/*"]

@@ -1,0 +1,16 @@
+# Phase 7 — Cluster membership changes (joint consensus). Self-contained,
+# runnable snapshot of the tutorial at the end of Phase 7 (see
+# docs/phase-7-membership.md). This is the fully-integrated version — identical
+# in behavior to the top-level `raft` crate.
+[package]
+name = "phase-7-membership"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "raft_phase7"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.150"

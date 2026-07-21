@@ -1,0 +1,13 @@
+# Phase 3 — Safety (the election restriction). Self-contained, runnable snapshot
+# of the tutorial at the end of Phase 3 (see docs/phase-3-safety.md).
+#
+# Distinct lib name `raft_phase3` avoids an output-filename collision with the
+# top-level `raft` crate. No dependencies yet — persistence/serde is Phase 4.
+[package]
+name = "phase-3-safety"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "raft_phase3"
+path = "src/lib.rs"

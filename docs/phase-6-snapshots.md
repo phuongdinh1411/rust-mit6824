@@ -15,6 +15,10 @@ variants), `src/state_machine.rs` (snapshot/restore), `src/storage.rs`
 (snapshot fields), `src/node.rs` (offset-based indexing + handlers),
 `tests/snapshot.rs`
 
+> **Runnable code for this phase:** [`phases/phase-6-snapshots/`](https://github.com/phuongdinh1411/rust-mit6824/tree/main/phases/phase-6-snapshots)
+> — build/test with `cargo test -p phase-6-snapshots`. Its lib is `raft_phase6`,
+> so tests write `use raft_phase6::…`.
+
 ---
 
 ## 1. The problem and the shape of the fix
@@ -134,15 +138,68 @@ invisible until a test exercises them.
 
 ## Tests (`tests/snapshot.rs`)
 
-- **`compaction_preserves_state_and_replication`** — commit 5 entries, compact
-  (live log shrinks), reads still correct, and further replication converges
-  across nodes with the offset indices.
-- **`lagging_follower_caught_up_via_install_snapshot`** — partition a node while
-  the leader commits *and compacts past the gap*, then heal: the follower can
-  only be caught up by an InstallSnapshot, and it ends up with the snapshotted
-  state.
-- **`snapshot_survives_restart`** — snapshot, restart from the same storage,
-  confirm the SM is rehydrated from the snapshot.
+The harness is the Phase 2 `Cluster` (imports + `pump`/`pump_except`/`elect` are
+identical) with one change: each node gets a real `KvStore` so there's state to
+snapshot. The imports and the KV-aware constructor:
+
+```rust
+use std::sync::Arc;
+
+use raft_phase6::memory_transport::MemoryTransport;
+use raft_phase6::node::RaftNode;
+use raft_phase6::rpc::RequestVoteReply;
+use raft_phase6::state_machine::KvStore;               // <- new this phase
+use raft_phase6::transport::{Event, Message};
+
+struct Cluster {
+    nodes: Vec<RaftNode>,
+    transports: Vec<Arc<MemoryTransport>>,
+}
+
+impl Cluster {
+    fn new(n: u64) -> Self {
+        let peers: Vec<u64> = (0..n).collect();
+        let mut nodes = Vec::new();
+        let mut transports = Vec::new();
+        for id in 0..n {
+            let t = Arc::new(MemoryTransport::new());
+            let node = RaftNode::new(id, peers.clone(), t.clone())
+                .with_state_machine(Box::new(KvStore::new()));  // <- attach the KV store
+            nodes.push(node);
+            transports.push(t);
+        }
+        Cluster { nodes, transports }
+    }
+
+    // pump(), pump_except(), and elect() are exactly as in Phase 2's harness.
+}
+```
+
+The headline test — compaction shrinks the live log but leaves data and future
+replication intact:
+
+```rust
+#[test]
+fn compaction_preserves_state_and_replication() {
+    let mut c = Cluster::new(3);
+    c.elect(0);
+
+    for i in 0..5 {
+        c.nodes[0].propose(format!("SET k{i} v{i}").into_bytes());
+    }
+    c.pump();
+
+    c.nodes[0].compact();                       // discard applied entries
+    assert!(c.nodes[0].live_log_len() < 5, "live log shrank");
+    assert_eq!(c.nodes[0].query(b"GET k0"), b"v0".to_vec(), "data survived");
+}
+```
+
+The other two: **`lagging_follower_caught_up_via_install_snapshot`** (partition a
+node while the leader commits *and compacts past the gap*, heal, and the follower
+can only be caught up by an InstallSnapshot) and **`snapshot_survives_restart`**
+(snapshot, restart from the same storage, confirm the state machine is rehydrated
+from the snapshot). Read all three in `tests/snapshot.rs`.
 
 ## Verify
 

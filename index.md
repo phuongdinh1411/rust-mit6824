@@ -50,6 +50,10 @@ cargo run -p kvraft   --example demo    # single-group KV cluster
 cargo run -p shardkv  --example demo    # sharded cluster with live migration
 ```
 
+Each Raft phase also ships as its own runnable crate under `phases/` (holding
+only the code that exists at the end of that phase), e.g.
+`cargo test -p phase-1-election`.
+
 ---
 
 Source on [GitHub](https://github.com/phuongdinh1411/rust-mit6824). Built with

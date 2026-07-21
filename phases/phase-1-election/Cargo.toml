@@ -1,0 +1,15 @@
+# Phase 1 — Leader election. Self-contained, runnable snapshot of the tutorial
+# at the end of Phase 1 (see docs/phase-1-election.md).
+#
+# The lib is named `raft_phase1` (unique in the workspace to avoid an output
+# filename collision with the top-level `raft` crate). Tests and doc snippets
+# therefore write `use raft_phase1::...`. No dependencies yet — persistence and
+# serde arrive in Phase 4.
+[package]
+name = "phase-1-election"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "raft_phase1"
+path = "src/lib.rs"
