@@ -40,6 +40,12 @@ sequence:
 
 ## 3. Config as a log entry (`src/types.rs`)
 
+This is where the generalizations earlier phases kept pointing at finally land:
+`command`'s widening to a `Command` enum (flagged in Phases 0/2/5), `peers` →
+`config` and `majority()` → `has_quorum()` (flagged in Phases 1/2), and
+`votes_received` → `HashSet` (flagged in Phase 1). After this phase the snippets
+match `src/` verbatim.
+
 Membership changes ride the log like any other entry, so they're ordered and
 replicated by the machinery we already built. That meant generalizing the entry
 payload:

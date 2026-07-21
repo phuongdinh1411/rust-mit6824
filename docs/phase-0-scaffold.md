@@ -81,6 +81,9 @@ pub struct LogEntry {
   agree on everything before it.
 - **`command`** is opaque bytes. The Raft core stays *agnostic* to what it
   replicates — a KV command, a SQL statement, anything. Separation of concerns.
+  (In Phase 7 we widen `command` from `Vec<u8>` to a small `Command` enum so
+  that membership changes can ride the log too — but that's a later delta; for
+  now a log entry carries plain bytes.)
 
 > **Rust note — why `LogEntry` is not `Copy`.** It owns a heap-allocated
 > `Vec<u8>`. `Copy` requires a plain bitwise duplicate, which can't safely
@@ -120,11 +123,16 @@ pub struct AppendEntriesReply { pub term: Term, pub success: bool }
 Each field maps directly onto a line of Figure 2 in the paper. `prev_log_index`
 + `prev_log_term` are the machinery of the consistency check we build in Phase
 2; `last_log_*` feed the safety check in Phase 3. They exist now so the shapes
-are stable.
+are stable — but note they're **inert until then**: Phase 1 grants votes without
+consulting `last_log_index`/`last_log_term` at all (the up-to-date check is a
+`true` stub), and Phase 1's AppendEntries carry no real `entries`. The fields
+are declared early; the logic that reads them arrives in the phase named.
 
 > Note: in Phase 2 we add two fields to `AppendEntriesReply` (`match_index`,
 > `conflict_index`) to make replies self-describing. Not in the paper's Figure
-> 2, but standard in real implementations. Documented there.
+> 2, but standard in real implementations. Documented there. The
+> `AppendEntriesReply` you'll find in `src/rpc.rs` therefore has **four** fields,
+> not the two shown above.
 
 ## 4. Wiring it together (`src/lib.rs`)
 

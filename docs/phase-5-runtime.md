@@ -7,11 +7,19 @@ nav_order: 5
 # Phase 5 — State Machine, Client Interaction & the Threaded Runtime
 
 **Goal:** make it *real*. Committed entries get applied to a state machine;
-clients submit commands and get results; and the manual `pump()` becomes actual
-threads and timers running a live cluster.
+clients submit commands and get results; and we build actual threads and timers
+running a live cluster.
 
 **Files:** `src/state_machine.rs`, `src/runtime.rs`, `src/node.rs` (apply +
 accessors), `tests/cluster.rs`
+
+> **A note on `pump()`.** Earlier phases drove the cluster with a manual
+> `pump()` loop (the `Cluster` harness in `tests/replication.rs`). Phase 5 does
+> **not** delete it — `pump()` is a *test-only* driver and the earlier tests
+> still use it. What Phase 5 adds is a real, threaded runtime (`src/runtime.rs`)
+> that pumps messages *for you* via timer threads and channels. Two ways to run
+> the same core: `pump()` for deterministic synchronous tests, `RaftServer` for
+> a live cluster. Same `RaftNode` underneath.
 
 ---
 
@@ -30,6 +38,9 @@ pub trait StateMachine: Send {
 
 `KvStore` implements it with a trivial text protocol (`SET k v`, `GET k`,
 `DEL k`). `apply` returns the previous value; `query` handles read-only `GET`.
+(Phase 6 adds two more methods to this trait — `snapshot()` and `restore()` —
+for log compaction, both with default empty bodies. For applying committed
+commands, `apply` + `query` are all you need here.)
 
 > **Rust note — `Send`.** The trait requires `Send` because the state machine
 > moves onto the owning thread. `Send` is an auto-derived marker meaning "safe
@@ -60,6 +71,13 @@ fn apply_committed(&mut self) {
 Each application emits an `Applied { index, term, result }` over an optional
 channel; the runtime uses these to answer waiting clients.
 
+Two later phases change the two lines that touch the log directly: Phase 6
+replaces `self.log[(idx - 1)]` with an `offset(idx)` helper (once compaction
+means index `i` no longer lives at `Vec` position `i-1`), and Phase 7 replaces
+the single `apply` call with a `match` on `Command::Data` vs `Command::Config`
+(so a committed membership entry drives the config change instead). The
+apply-in-order skeleton is unchanged.
+
 > **Rust note — the borrow-checker fix.** We `clone()` the entry before calling
 > `self.state_machine.apply(...)`. Why? `&self.log[..]` borrows `self`
 > immutably, but `apply` needs `&mut self.state_machine`. You can't hold a
@@ -86,7 +104,8 @@ enum Command {
 
 Folding Raft events *and* client requests into one enum keeps the owning thread
 on a single blocking `recv()` — no locks around the node, ever. This is the
-single-owner design finally cashed out.
+single-owner design finally cashed out. (Phase 6 adds one more variant,
+`Compact(Sender<()>)`, to trigger log compaction from a client call.)
 
 ### The pieces
 

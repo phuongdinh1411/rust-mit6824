@@ -45,6 +45,10 @@ let grant = args.term >= self.current_term
     && candidate_up_to_date;
 ```
 
+This is the delta on Phase 1's `handle_request_vote`: its last conjunct was the
+stub `&& true`, and Phase 3 swaps in `&& candidate_up_to_date`. Nothing else in
+the handler changes — which is why the Phase-1 tests still pass.
+
 > **Rust note.** This is a plain boolean expression — no traits needed. If you
 > prefer, `(args.last_log_term, args.last_log_index) >= (our_last_term,
 > our_last_index)` works too, because Rust derives *lexicographic* ordering for

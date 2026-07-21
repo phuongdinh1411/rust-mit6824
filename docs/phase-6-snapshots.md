@@ -29,7 +29,9 @@ gets the snapshot via a new **InstallSnapshot** RPC.
 
 Before compaction, log index `i` lived at `Vec` offset `i - 1`. After discarding
 entries `1..=k`, the live log starts at absolute index `k + 1`. Every access must
-account for the boundary. We funnel *all* index math through two helpers:
+account for the boundary. So this phase introduces three new `RaftNode` fields
+and funnels *all* index math through two helpers — replacing the direct
+`self.log[i-1]` indexing the earlier phases used:
 
 ```rust
 last_included_index: LogIndex,  // entries <= this are compacted away (0 = none)

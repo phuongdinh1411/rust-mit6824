@@ -17,6 +17,33 @@ Each phase has its own document. Read the doc, then read the code it points to,
 then run the tests. Every phase leaves the project **compiling and fully
 tested** — you always have a working system.
 
+### How the code maps to the phases (read this once)
+
+There's one thing to understand before you start:
+
+**The docs build the code incrementally, phase by phase; the source is the
+final, merged result.** There is no "Phase 1 version" of `src/node.rs` on disk —
+there is one `src/node.rs` (~920 lines) that already contains election,
+replication, safety, persistence, snapshots, *and* membership, all integrated.
+
+Each phase document shows the code **as it grows at that step**: it presents the
+structs and functions you'd write *for that phase*, then each later phase shows
+mostly the **delta** — the fields and functions it *adds or changes* on top of
+the previous phase. So a snippet in Phase 1 is the genuine Phase-1 version
+(simpler than the final file), and later phases explain how it evolves into what
+you'll ultimately find in `src/`. For example:
+
+- Phase 1's `RaftNode` has a plain `peers: Vec<NodeId>` and a `votes_received:
+  usize` counter.
+- Phase 7 (membership) *changes* those to `config: ClusterConfig` and
+  `votes_received: HashSet<NodeId>`, and says so explicitly as its delta — that's
+  where the generalization is introduced and motivated.
+
+So: **read the phases in order and the code accumulates**; by Phase 7 the
+snippets match `src/` verbatim. If you jump straight to a late phase, read its
+"what changes this phase" framing to see what it assumes from earlier. When you
+want the whole integrated picture, open the named symbol in `src/`.
+
 | Phase | Document | What you build |
 |-------|----------|----------------|
 | 0 | [phase-0-scaffold.md](phase-0-scaffold) | Project layout, core types, RPC message shapes |
@@ -69,7 +96,8 @@ src/
 ├── rpc.rs               RequestVote / AppendEntries / InstallSnapshot (Phase 0, 6)
 ├── transport.rs         Event enum, Message enum, Transport trait     (Phase 1)
 ├── node.rs              RaftNode — the state machine                  (Phases 1-7)
-├── memory_transport.rs  in-memory Transport for tests                 (Phase 1)
+├── memory_transport.rs  MemoryTransport: records sent messages in an
+│                        `outbox`, read back via `drain()` / `len()`   (Phase 1)
 ├── storage.rs           Storage trait, Memory + File backends         (Phase 4)
 ├── state_machine.rs     StateMachine trait, KvStore                   (Phase 5)
 └── runtime.rs           RaftServer, ChannelNetwork (threads+timers)   (Phase 5)

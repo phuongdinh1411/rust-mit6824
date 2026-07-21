@@ -45,8 +45,11 @@ pub trait Storage: Send + Sync {
 }
 ```
 
-Same trait-object pattern as `Transport`: swap implementations without touching
-the node. `load` returns `Option` — `None` means "fresh node, nothing saved."
+These are exactly the three fields Raft's Figure 2 marks persistent. Same
+trait-object pattern as `Transport`: swap implementations without touching the
+node. `load` returns `Option` — `None` means "fresh node, nothing saved."
+(Phase 6 adds three more fields to `PersistentState` — snapshot metadata — as
+its delta; for crash-recovery of term/vote/log, these three are the whole job.)
 
 ### Two implementations
 
@@ -99,6 +102,9 @@ pub fn with_storage(id, peers, transport, storage: Arc<dyn Storage>) -> Self {
 
 Passing the same `Storage` to a new node *is* the restart. `new()` now delegates
 to `with_storage` with an in-memory store, so existing code is unaffected.
+(Phase 6 extends this constructor to also restore snapshot state and set
+`commit_index = last_applied = last_included_index`; with no snapshot yet, those
+are `0` and this version is what runs.)
 
 ### Persist after every change to the three fields
 
@@ -162,4 +168,4 @@ cargo test                       # full suite: 22 tests
    doesn't?
 
 **Next:** Phase 5 — State machine, client interaction, and the threaded runtime
-(where the manual `pump()` finally becomes real threads and timers).
+(where the manual `pump()` test loop is joined by real threads and timers).

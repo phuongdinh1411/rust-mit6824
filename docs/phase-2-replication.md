@@ -34,12 +34,19 @@ pub fn propose(&mut self, command: Vec<u8>) -> Option<LogIndex> {
     self.log.push(LogEntry { term: self.current_term, command });
     let index = self.last_log_index();
     self.broadcast_append_entries();                 // push out immediately
+    self.maybe_advance_commit();                     // single-node: we're our own majority
     Some(index)
 }
 ```
 
 Only a leader accepts proposals. It appends locally, then replicates. Returning
 `Option` models "I'm not the leader, ask someone else" without exceptions.
+
+The trailing `maybe_advance_commit()` matters for a single-node cluster: with no
+followers, no AppendEntries reply ever arrives to trigger a commit, so the leader
+must count *itself* right away. (Two later deltas touch this function: Phase 4
+adds a `persist()` after the `push`, and Phase 7 wraps the payload as
+`Command::Data(command)` once `command` becomes an enum.)
 
 ## 3. Mechanism 1 — the Log Matching consistency check
 
@@ -97,6 +104,9 @@ for &peer in &self.peers {
 }
 ```
 
+(As in Phase 1, `&self.peers` becomes `self.members()` in Phase 7 — identical
+for a fixed cluster.)
+
 - **`next_index[peer]`** — the next index to *try* sending. On rejection: back
   off. On success: advance.
 - **`match_index[peer]`** — highest index *known* replicated there. Only grows on
@@ -131,7 +141,8 @@ if reply.success {
 
 ## 5. Mechanism 3 — commit advancement
 
-An entry commits once it's on a **majority**. Scan from the log's end down:
+An entry commits once it's on a **majority**. Scan from the log's end down,
+counting how many nodes hold each index:
 
 ```rust
 fn maybe_advance_commit(&mut self) {
@@ -153,6 +164,10 @@ fn maybe_advance_commit(&mut self) {
     }
 }
 ```
+
+(Phase 7 rewrites the count into a set-of-node-ids + `has_quorum()` check so it
+can enforce joint consensus's two-majority rule; for a fixed cluster this simple
+count is exactly equivalent.)
 
 The follower learns the commit index from `leader_commit` on the next
 AppendEntries and advances its own, clamped so it never commits past what it
@@ -180,14 +195,32 @@ entries commit indirectly, carried along once a current-term entry commits.
 
 ## 6. Testing with a simulated network (`tests/replication.rs`)
 
-A `Cluster` holds several nodes and *pumps* messages between them — draining each
-node's transport and delivering to the addressee until quiet:
+A `Cluster` test harness holds several nodes and their `MemoryTransport`s, and
+*pumps* messages between them — draining each node's outbox and delivering to the
+addressee until the network goes quiet. **This lives in the test file, not in
+`src/`** — it's the manual stand-in for a real network that Phase 5's threaded
+runtime eventually replaces. Here it is in full:
 
 ```rust
 fn pump_except(&mut self, partitioned: &[u64]) {
     loop {
-        // gather all in-flight (from, to, msg), skipping partitioned nodes
-        // deliver each; repeat until nothing is in flight
+        // 1. Gather everything currently in flight, dropping partitioned nodes.
+        let mut in_flight: Vec<(u64, u64, Message)> = Vec::new();
+        for (from, t) in self.transports.iter().enumerate() {
+            for (to, msg) in t.drain() {
+                let from = from as u64;
+                if partitioned.contains(&from) || partitioned.contains(&to) {
+                    continue;                       // dropped: models a partition
+                }
+                in_flight.push((from, to, msg));
+            }
+        }
+        // 2. Quiet? Done.
+        if in_flight.is_empty() { return; }
+        // 3. Deliver each as an Event::Message, which may produce more messages.
+        for (from, to, msg) in in_flight {
+            self.nodes[to as usize].step(Event::Message { from, msg });
+        }
     }
 }
 ```
