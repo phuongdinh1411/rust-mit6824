@@ -14,7 +14,7 @@ aux_links:
   "View on GitHub":
     - "https://github.com/phuongdinh1411/rust-mit6824"
 aux_links_new_tab: true
-color_scheme: dark
+color_scheme: light
 
 # Jekyll must not try to build the Rust source, tests, or target dir as pages.
 exclude:
